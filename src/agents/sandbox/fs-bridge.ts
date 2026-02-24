@@ -391,7 +391,7 @@ async function assertNoHostSymlinkEscape(params: {
       if (params.allowFinalSymlink && isLast) {
         return;
       }
-      const symlinkTarget = await tryRealpath(current);
+      const symlinkTarget = await resolveSymlinkTarget(current, rootReal);
       if (!isPathInside(rootReal, symlinkTarget)) {
         throw new Error(`Symlink escapes sandbox mount root (${rootReal}): ${current}`);
       }
@@ -410,5 +410,22 @@ async function tryRealpath(value: string): Promise<string> {
     return await fs.realpath(value);
   } catch {
     return path.resolve(value);
+  }
+}
+
+// Resolve a known symlink's ultimate target, even when dangling.
+// fs.realpath fails on dangling symlinks and tryRealpath falls back to the
+// symlink's own path — which defeats escape detection. Use fs.readlink to
+// get the raw target and resolve it relative to the link's parent.
+async function resolveSymlinkTarget(symlinkPath: string, _rootReal: string): Promise<string> {
+  try {
+    return await fs.realpath(symlinkPath);
+  } catch {
+    try {
+      const raw = await fs.readlink(symlinkPath);
+      return path.isAbsolute(raw) ? raw : path.resolve(path.dirname(symlinkPath), raw);
+    } catch {
+      return path.resolve(symlinkPath);
+    }
   }
 }
